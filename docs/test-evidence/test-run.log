@@ -1,0 +1,12 @@
+# Speed Limit Landing in-game test 2026-11-22T23:55:30Z, proofs 'all'
+[LOG 16:43:37.305] AssemblyLoader: KSPAssembly 'MechJeb2' V2.15.3
+[LOG 16:43:37.317] AssemblyLoader: KSPAssembly 'SpeedLimitLanding' V0.1.0
+[LOG 16:43:37.317] AssemblyLoader: KSPAssembly 'SpeedLimitLanding.TestHarness' V0.1.0
+MechJeb2 v2.15.0.0 / v / v2.15.3.1
+[LOG 16:50:58.774] [SpeedLimitLanding] loaded
+[LOG 16:50:58.774] [SpeedLimitLanding.Test] step 1: harness active (-speedlimitlanding-test given)
+[LOG 16:51:03.641] [SpeedLimitLanding.Test] proofs: all (refuse, land)
+[LOG 16:51:04.667] [SpeedLimitLanding.Test] step 2: loaded save 'SpeedLimitLanding-Test/quicksave' (mode SANDBOX); launching '/run/media/kb/2TB 02/SteamLibrary/steamapps/common/Kerbal Space Program/KSP_Data/../saves/SpeedLimitLanding-Test/Ships/VAB/SLL Test Lander.craft' from LaunchPad
+# Error or exception lines mentioning SpeedLimitLanding (the harness's own lines aside): 0
+# Stack frames in SpeedLimitLanding code: 0
+# Stack frames in MechJeb code: 0
