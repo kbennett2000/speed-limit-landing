@@ -124,13 +124,21 @@ namespace SpeedLimitLanding.TestHarness
             }
 
             step++;
-            float deadline = Time.realtimeSinceStartup + 300f;
+            float deadline = Time.realtimeSinceStartup + 300f, nextBeat = Time.realtimeSinceStartup + 30f;
             while (true)
             {
                 if (Time.realtimeSinceStartup > deadline)
                 {
                     Fail("step " + step, "timed out waiting for the flight scene with MechJeb on '" + ShipName + "'");
                     yield break;
+                }
+
+                if (Time.realtimeSinceStartup > nextBeat)
+                {
+                    // Keeps KSP.log growing so build.sh doesn't take a long scene load for a stall.
+                    nextBeat = Time.realtimeSinceStartup + 30f;
+                    Log("step " + step + ": waiting for the flight scene (" + HighLogic.LoadedScene + ", active vessel " +
+                        (FlightGlobals.ActiveVessel == null ? "none" : FlightGlobals.ActiveVessel.vesselName) + ")");
                 }
 
                 Vessel active = HighLogic.LoadedSceneIsFlight && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;

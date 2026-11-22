@@ -35,7 +35,7 @@ PART
 	modMass = 0
 	modSize = 0,0,0
 	link = batteryBankLarge_4294100002
-	attN = bottom,batteryBankLarge_4294100002
+	attN = bottom,batteryBankLarge_4294100002_0|-0.19|0
 	EVENTS
 	{
 	}
@@ -73,8 +73,8 @@ PART
 	modMass = 0
 	modSize = 0,0,0
 	link = asasmodule1-2_4294100003
-	attN = bottom,asasmodule1-2_4294100003
-	attN = top,probeStackLarge_4294100001
+	attN = bottom,asasmodule1-2_4294100003_0|-0.142|0
+	attN = top,probeStackLarge_4294100001_0|0.11|0
 	EVENTS
 	{
 	}
@@ -112,8 +112,8 @@ PART
 	modMass = 0
 	modSize = 0,0,0
 	link = Rockomax64.BW_4294100004
-	attN = bottom,Rockomax64.BW_4294100004
-	attN = top,batteryBankLarge_4294100002
+	attN = bottom,Rockomax64.BW_4294100004_0|-0.25|0
+	attN = top,batteryBankLarge_4294100002_0|0.25|0
 	EVENTS
 	{
 	}
@@ -151,9 +151,9 @@ PART
 	modMass = 0
 	modSize = 0,0,0
 	link = Rockomax64.BW_4294100005
-	link = mumech_MJ2_AR202_4294300001
-	attN = bottom,Rockomax64.BW_4294100005
-	attN = top,asasmodule1-2_4294100003
+	link = mumech.MJ2.AR202_4294300001
+	attN = bottom,Rockomax64.BW_4294100005_0|-3.73|0
+	attN = top,asasmodule1-2_4294100003_0|3.73|0
 	EVENTS
 	{
 	}
@@ -190,13 +190,13 @@ PART
 	modCost = 0
 	modMass = 0
 	modSize = 0,0,0
-	link = liquidEngineMainsail_v2_4294100006
+	link = liquidEngineMainsail.v2_4294100006
 	link = landingLeg1-2_4294200001
 	link = landingLeg1-2_4294200002
 	link = landingLeg1-2_4294200003
 	link = landingLeg1-2_4294200004
-	attN = bottom,liquidEngineMainsail_v2_4294100006
-	attN = top,Rockomax64.BW_4294100004
+	attN = bottom,liquidEngineMainsail.v2_4294100006_0|-3.73|0
+	attN = top,Rockomax64.BW_4294100004_0|3.73|0
 	EVENTS
 	{
 	}
@@ -209,7 +209,7 @@ PART
 }
 PART
 {
-	part = liquidEngineMainsail_v2_4294100006
+	part = liquidEngineMainsail.v2_4294100006
 	partName = Part
 	persistentId = 1000006
 	pos = 0.0,3.12441,0.0
@@ -233,7 +233,7 @@ PART
 	modCost = 0
 	modMass = 0
 	modSize = 0,0,0
-	attN = top,Rockomax64.BW_4294100005
+	attN = top,Rockomax64.BW_4294100005_0|1.01359|0
 	EVENTS
 	{
 	}
@@ -406,7 +406,7 @@ PART
 }
 PART
 {
-	part = mumech_MJ2_AR202_4294300001
+	part = mumech.MJ2.AR202_4294300001
 	partName = Part
 	persistentId = 1000201
 	pos = 1.25,18.328,0.0

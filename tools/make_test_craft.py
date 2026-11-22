@@ -9,13 +9,14 @@ Usage: python3 tools/make_test_craft.py   (standard library only)
 import math
 import os
 
+# Names as KSP writes them in craft files: underscores in a config name become dots.
 PARTS = [  # name, half heights to its top and bottom stack nodes (from the part configs)
     ("probeStackLarge", 0.19, 0.19),
     ("batteryBankLarge", 0.11, 0.142),
     ("asasmodule1-2", 0.25, 0.25),
     ("Rockomax64.BW", 3.73, 3.73),
     ("Rockomax64.BW", 3.73, 3.73),
-    ("liquidEngineMainsail_v2", 1.01359, 1.95705),
+    ("liquidEngineMainsail.v2", 1.01359, 1.95705),
 ]
 LEG_RADIUS = 1.4731971            # Kerbal X's LT-2 legs on a 2.5 m tank
 LEG_TILT_SIN, LEG_TILT_COS = -0.30070594, 0.953716934   # their rotation about x
@@ -85,16 +86,17 @@ def main():
                -math.sin(theta / 2) * LEG_TILT_SIN, math.cos(theta / 2) * LEG_TILT_COS)
         legs.append((f"landingLeg1-2_{4294200001 + k}", pos, rot))
     tank_a = 3
-    mj = ("mumech_MJ2_AR202_4294300001", (1.25, ys[tank_a] + 3.0, 0.0), (0.0, 0.0, 0.0, 1.0))
+    mj = ("mumech.MJ2.AR202_4294300001", (1.25, ys[tank_a] + 3.0, 0.0), (0.0, 0.0, 0.0, 1.0))
 
     blocks = []
     for i, (name, top, bottom) in enumerate(PARTS):
         links, attn = [], []
+        # attN = <this part's node>,<the part on it>_0|<that node's height on this part>|0, as KSP 1.12 writes it.
         if i + 1 < len(PARTS):
             links.append(ids[i + 1])
-            attn.append(f"bottom,{ids[i + 1]}")
+            attn.append(f"bottom,{ids[i + 1]}_0|{-bottom!r}|0")
         if i > 0:
-            attn.append(f"top,{ids[i - 1]}")
+            attn.append(f"top,{ids[i - 1]}_0|{top!r}|0")
         if i == tank_b:
             links += [l[0] for l in legs]
         if i == tank_a:
