@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <Import Project="../KSPReferences.props" />
+
+  <PropertyGroup>
+    <AssemblyName>SpeedLimitLanding</AssemblyName>
+    <RootNamespace>SpeedLimitLanding</RootNamespace>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Ships next to SpeedLimitLanding.dll in GameData/SpeedLimitLanding/Plugins (build.sh copies it). -->
+    <ProjectReference Include="../SpeedLimitLanding.Core/SpeedLimitLanding.Core.csproj" />
+  </ItemGroup>
+
+</Project>
