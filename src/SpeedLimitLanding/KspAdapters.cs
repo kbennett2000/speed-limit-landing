@@ -131,6 +131,7 @@ namespace SpeedLimitLanding
         public static PowerModel ReadPower(Vessel vessel)
         {
             var power = new PowerModel();
+            bool kspiReactorOn = vessel.parts.SelectMany(p => p.Modules.Cast<PartModule>()).Any(m => IsKspiReactor(m) && KspiReactorOn(m));
             double home = FlightGlobals.GetHomeBody()?.orbit?.semiMajorAxis ?? double.NaN;
             double sun = Planetarium.fetch?.Sun != null ? (vessel.GetWorldPos3D() - Planetarium.fetch.Sun.position).magnitude : double.NaN;
             double solarScale = home > 0 && sun > 0 ? (home / sun) * (home / sun) : 1;
@@ -178,8 +179,10 @@ namespace SpeedLimitLanding
                             }
                             default:
                             {
+                                // A KSP Interstellar generator makes power only while a reactor feeds it: its maximumElectricPower
+                                // reads the same with the reactor off (601,484 a second on Kris's probe with its reactor off).
                                 double kspi = KspiGeneratorOutput(m);
-                                if (kspi > 0) power.Sources.Add(new PowerSource("reactor", kspi, double.PositiveInfinity));
+                                if (kspi > 0 && kspiReactorOn) power.Sources.Add(new PowerSource("reactor", kspi, double.PositiveInfinity));
                                 if (IsKspiReactor(m) && !KspiReactorOn(m)) power.SwitchedOff.Add("reactor");
                                 break;
                             }
@@ -230,7 +233,7 @@ namespace SpeedLimitLanding
             return 0;
         }
 
-        private static bool KspiReactorOn(PartModule m)
+        public static bool KspiReactorOn(PartModule m)
         {
             for (Type t = m.GetType(); t != null && t != typeof(PartModule); t = t.BaseType)
             {
@@ -241,7 +244,7 @@ namespace SpeedLimitLanding
             return true;
         }
 
-        private static bool IsKspiReactor(PartModule m)
+        public static bool IsKspiReactor(PartModule m)
         {
             for (Type t = m.GetType(); t != null && t != typeof(PartModule); t = t.BaseType)
                 if (t.Name == "InterstellarReactor") return true;
@@ -314,6 +317,7 @@ namespace SpeedLimitLanding
                         }
 
                         if (lat == 0 && lon == 0) continue;
+                        kscPad = (lat, lon);
                         pads.Add(new LandingTarget { Body = body, Latitude = lat, Longitude = lon, Name = "KSC Launch Pad" });
                     }
                 }
@@ -321,6 +325,15 @@ namespace SpeedLimitLanding
             catch (Exception e)
             {
                 Debug.LogWarning("[SpeedLimitLanding] couldn't read the KSC launch pad: " + e.Message);
+            }
+
+            // Its spawn point only exists once the Space Center scene has loaded: a flight resumed straight from the main
+            // menu has none. Then use where it was last found, or MechJeb's own "KSC Pad" landing site.
+            if (body == FlightGlobals.GetHomeBody() && !pads.Any(p => p.Name == "KSC Launch Pad"))
+            {
+                (double lat, double lon)? known = kscPad ?? MechJebSite("KSC Pad");
+                if (known.HasValue)
+                    pads.Add(new LandingTarget { Body = body, Latitude = known.Value.lat, Longitude = known.Value.lon, Name = "KSC Launch Pad" });
             }
 
             try
@@ -367,6 +380,31 @@ namespace SpeedLimitLanding
             }
 
             return pads;
+        }
+
+        private static (double lat, double lon)? kscPad;
+
+        /// <summary>A landing site from MechJeb's own list (its LandingSites.cfg), by name.</summary>
+        private static (double lat, double lon)? MechJebSite(string name)
+        {
+            try
+            {
+                foreach (UrlDir.UrlConfig config in GameDatabase.Instance.GetConfigs("MechJeb2Landing"))
+                foreach (ConfigNode sites in config.config.GetNodes("LandingSites"))
+                foreach (ConfigNode site in sites.GetNodes("Site"))
+                {
+                    if (site.GetValue("name") != name) continue;
+                    if (double.TryParse(site.GetValue("latitude"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double lat) &&
+                        double.TryParse(site.GetValue("longitude"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double lon))
+                        return (lat, lon);
+                }
+            }
+            catch (Exception)
+            {
+                // No MechJeb list then.
+            }
+
+            return null;
         }
 
         private static string PadName(string siteName, string pointName)

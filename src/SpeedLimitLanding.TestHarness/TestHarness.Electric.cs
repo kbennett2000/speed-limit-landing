@@ -18,6 +18,7 @@ namespace SpeedLimitLanding.TestHarness
         private const string KrisShip = "Nuclear Deep Space Probe";
         private const string ElectricCraft = "Ships/VAB/SLL Electric Lander.craft";
         private const string ElectricShipName = "SLL Electric Lander";
+        private int flyIndex;
 
         private IEnumerator ProofElectric()
         {
@@ -38,6 +39,40 @@ namespace SpeedLimitLanding.TestHarness
             yield return new WaitForSecondsRealtime(1.5f);
             yield return Shot("e-0-window-kris-ship.png");
             step++;
+            if (!ctx.Window.CanLand && ctx.Window.Ship != null && ctx.Window.Ship.Power.SwitchedOff.Contains("reactor"))
+            {
+                // What the window tells the player: turn the reactor on and check again.
+                int on = 0;
+                foreach (PartModule m in ctx.Ship.parts.SelectMany(p => p.Modules.Cast<PartModule>()).Where(m => KspAdapters.IsKspiReactor(m) && !KspAdapters.KspiReactorOn(m)).ToList())
+                {
+                    BaseEvent ev = m.Events["ActivateReactor"];
+                    if (ev != null) ev.Invoke();
+                    else
+                    {
+                        for (Type t = m.GetType(); t != null && t != typeof(PartModule); t = t.BaseType)
+                        {
+                            var f = t.GetField("IsEnabled", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly);
+                            if (f != null) { f.SetValue(m, true); break; }
+                        }
+                    }
+
+                    on++;
+                }
+
+                Log("step " + step + ": (e) the window says the reactor is switched off: switched on " + on + " KSP Interstellar reactor(s), as the player would, and checking again");
+                yield return new WaitForSecondsRealtime(20f);
+                ctx.Window.SpeedLimit.Val = LandingLimit + 1;   // a different input forces a fresh check
+                yield return CheckAt(ctx, LandingLimit + 1);
+                if (failed) yield break;
+                yield return CheckAt(ctx, LandingLimit);
+                if (failed) yield break;
+                Log("step " + step + ": (e) Kris's ship at " + LandingLimit + " m/s with the reactor on: " + MechJebModuleSpeedLimitLanding.Describe(ctx.Window.Plan) +
+                    "; Land offered: " + ctx.Window.CanLand + "; " + MechJebModuleSpeedLimitLanding.DescribePower(ctx.Window.Ship.Power));
+                yield return new WaitForSecondsRealtime(1.5f);
+                yield return Shot("e-0b-window-reactor-on.png");
+                step++;
+            }
+
             if (ctx.Window.CanLand)
             {
                 yield return ProofLand(ctx, LandingLimit, "e");
@@ -82,9 +117,35 @@ namespace SpeedLimitLanding.TestHarness
                 }
 
                 ProtoVessel picked = game.flightState.protoVessels[index];
-                Log("step " + step + ": loaded save '" + SaveFolder + "/" + StartSave + "'; flying '" + name + "' (vessel index " + index + ", " +
-                    picked.situation + " at " + FlightGlobals.Bodies[picked.orbitSnapShot.ReferenceBodyIndex].bodyName + ", " + picked.protoPartSnapshots.Count + " parts)");
-                FlightDriver.StartAndFocusVessel(StartSave, index);
+                flyIndex = index;
+                Log("step " + step + ": loaded save '" + SaveFolder + "/" + StartSave + "'; will fly '" + name + "' (vessel index " + index + ", " +
+                    picked.situation + " at " + FlightGlobals.Bodies[picked.orbitSnapShot.ReferenceBodyIndex].bodyName + ", " + picked.protoPartSnapshots.Count +
+                    " parts); going to the Space Center first, as in normal play");
+                HighLogic.LoadScene(GameScenes.SPACECENTER);
+            }
+            catch (Exception e)
+            {
+                Fail("step " + step, e.ToString());
+                yield break;
+            }
+
+            float kscDeadline = Time.realtimeSinceStartup + 300f;
+            while (HighLogic.LoadedScene != GameScenes.SPACECENTER)
+            {
+                if (Time.realtimeSinceStartup > kscDeadline)
+                {
+                    Fail("step " + step, "timed out waiting for the Space Center scene");
+                    yield break;
+                }
+
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            yield return new WaitForSecondsRealtime(8f);
+            try
+            {
+                Log("step " + step + ": at the Space Center; flying vessel " + flyIndex + " (the Tracking Station's Fly)");
+                FlightDriver.StartAndFocusVessel(StartSave, flyIndex);
             }
             catch (Exception e)
             {
