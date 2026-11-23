@@ -51,6 +51,8 @@ namespace SpeedLimitLanding
         /// <summary>The ship as the latest check read it (engines, propellant, power).</summary>
         public ShipModel Ship { get; private set; }
 
+        private string breakable = "";
+
         private GUIStyle wrap, bad, good;
 
         public MechJebModuleSpeedLimitLanding(MechJebCore core) : base(core) { }
@@ -146,6 +148,7 @@ namespace SpeedLimitLanding
             Situation = null;
             ShipModel ship = KspAdapters.ReadShip(Vessel, out string problem);
             Ship = ship;
+            breakable = KspAdapters.BreakableInAir(Vessel);
             string key = InputKey(target);
             double ut = Planetarium.GetUniversalTime();
             if (problem != null)
@@ -171,7 +174,8 @@ namespace SpeedLimitLanding
                       $"fuel engines {(ship.VacuumThrust / 1000).ToString("0", Inv)} kN, Isp {ship.VacuumIsp.ToString("0", Inv)}/{ship.SeaLevelIsp.ToString("0", Inv)} s, " +
                       $"{(ship.Propellant / 1000).ToString("0.000", Inv)} t of propellant, delta-v {ship.DeltaV.ToString("0", Inv)} m/s; " +
                       $"electric engines {(ship.ElectricThrust / 1000).ToString("0", Inv)} kN, Isp {ship.ElectricVacuumIsp.ToString("0", Inv)}/{ship.ElectricSeaLevelIsp.ToString("0", Inv)} s, " +
-                      $"{ship.ChargeAtFull.ToString("0", Inv)} charge/s at full; " + DescribePower(ship.Power));
+                      $"{ship.ChargeAtFull.ToString("0", Inv)} charge/s at full; " + DescribePower(ship.Power) +
+                      (string.IsNullOrEmpty(breakable) ? "" : "; deployed, breakable in air: " + breakable));
             checking = Task.Run(() => LandingPlanner.Plan(request));
         }
 
@@ -270,6 +274,9 @@ namespace SpeedLimitLanding
             GUILayout.Space(4);
 
             if (Ship != null && Ship.HasElectricEngines && Situation == null) DrawPower(Ship);
+            if (MainBody.atmosphere && !string.IsNullOrEmpty(breakable))
+                GUILayout.Label($"Deployed: {breakable}. These break off in the air at landing speeds: retract them before you land " +
+                                "(a reactor cooled by deployed radiators makes less power with them in).", bad);
 
             if (Situation != null) GUILayout.Label(Situation, wrap);
             else if (Plan == null || PlanKey != InputKey(target)) GUILayout.Label("Checking...", wrap);
