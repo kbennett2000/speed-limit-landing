@@ -104,6 +104,10 @@ charge a second at full throttle. Nothing leaves the ship.
   screen, in the window and in the log) and the landing carries on with whatever engines still work. If nothing can push
   for 3 s, the landing stops and the ship is handed back.
 
+**Deployed parts that break in air.** KSP breaks off deployed radiators, antennas and solar panels marked breakable in a
+fast airflow. Kris's probe lost its 8 deployed folding radiators at about 450 m/s low in Kerbin's air. On a body with
+air, the window lists any such parts and says to retract them before landing.
+
 Two safety rules came with Kris's electric ships:
 
 - **A 4 g cap.** The guidance never asks for more than 4 g, however strong the engines. Three GIANTs push about 30 g on a

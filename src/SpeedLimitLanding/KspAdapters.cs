@@ -183,7 +183,10 @@ namespace SpeedLimitLanding
                                 // reads the same with the reactor off (601,484 a second on Kris's probe with its reactor off).
                                 double kspi = KspiGeneratorOutput(m);
                                 if (kspi > 0 && kspiReactorOn) power.Sources.Add(new PowerSource("reactor", kspi, double.PositiveInfinity));
-                                if (IsKspiReactor(m) && !KspiReactorOn(m)) power.SwitchedOff.Add("reactor");
+                                // Named as switched off only when no KSP Interstellar reactor on the ship is on: Kris's probe has
+                                // one module reading off while its power plant ran (run 2 of cycle 2), and "power isn't a limit"
+                                // beside "your reactor is switched off" contradicted itself.
+                                if (IsKspiReactor(m) && !KspiReactorOn(m) && !kspiReactorOn) power.SwitchedOff.Add("reactor");
                                 break;
                             }
                         }
@@ -196,6 +199,27 @@ namespace SpeedLimitLanding
             }
 
             return power;
+        }
+
+        /// <summary>
+        /// Deployed parts that KSP breaks off in a fast airflow (radiators, antennas, solar panels marked breakable), counted
+        /// by kind, e.g. "8 radiators and 2 antennas". Empty when there are none. Kris's probe lost its 8 deployed folding
+        /// radiators at about 450 m/s low in Kerbin's air.
+        /// </summary>
+        public static string BreakableInAir(Vessel vessel)
+        {
+            var kinds = new List<string>();
+            foreach (Part part in vessel.parts)
+            foreach (ModuleDeployablePart d in part.Modules.OfType<ModuleDeployablePart>())
+            {
+                if (!d.isBreakable || d.deployState != ModuleDeployablePart.DeployState.EXTENDED) continue;
+                kinds.Add(d is ModuleDeployableRadiator ? "radiator" : d is ModuleDeployableAntenna ? "antenna" : d is ModuleDeployableSolarPanel ? "solar panel" : "deployed part");
+                break;
+            }
+
+            var groups = kinds.GroupBy(k => k).Select(g => g.Count() == 1 ? "1 " + g.Key : g.Count() + " " + g.Key + "s").ToList();
+            if (groups.Count == 0) return "";
+            return groups.Count == 1 ? groups[0] : string.Join(", ", groups.Take(groups.Count - 1)) + " and " + groups[groups.Count - 1];
         }
 
         private static string Kind(Part part, double lasts) =>
