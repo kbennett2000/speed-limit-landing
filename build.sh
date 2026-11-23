@@ -7,7 +7,7 @@
 #   ./build.sh test     Build, install, then the in-game test: install the dev-only test harness, launch KSP with
 #                       -speedlimitlanding-test on the mod's own test save, wait for the harness to finish, remove it.
 #                       Writes the screenshots, the harness log and the saves check to docs/test-evidence/.
-#                       SPEEDLIMITLANDING_PROOFS picks proofs (refuse,land; default both), to rerun just one part.
+#                       SPEEDLIMITLANDING_PROOFS picks proofs (refuse, land, electric; default refuse,land), to rerun just one part.
 #   ./build.sh restore  Put back the settings an interrupted test run backed up (MechJeb's, BetterTimeWarp's, KSP's
 #                       settings.cfg), check them, and delete the backup once every check passes. KSP must be closed.
 #                       A test run refuses to start while such a backup exists.
@@ -190,7 +190,7 @@ if [[ ! -f "$test_save/quicksave.sfs" ]]; then
     cp -p "$source_save/quicksave.sfs" "$source_save/quicksave.loadmeta" "$test_save/"
     for f in WarpPlugin.cfg craft.tags; do [[ -f "$source_save/$f" ]] && cp -p "$source_save/$f" "$test_save/"; done
 fi
-cp "tests/craft/SLL Test Lander.craft" "$test_save/Ships/VAB/"
+cp "tests/craft/SLL Test Lander.craft" "tests/craft/SLL Electric Lander.craft" "$test_save/Ships/VAB/"
 # Every run starts from the same game state.
 cp -p "$test_save/quicksave.sfs" "$test_save/persistent.sfs"
 cp -p "$test_save/quicksave.loadmeta" "$test_save/persistent.loadmeta"

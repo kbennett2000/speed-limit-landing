@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using SpeedLimitLanding.Core;
 using UnityEngine;
 
@@ -33,33 +34,51 @@ namespace SpeedLimitLanding
 
     public static class KspAdapters
     {
-        /// <summary>The ship as one stage, from its running engines and the propellant they reach. Null with a reason when it can't be read.</summary>
+        public const string ElectricCharge = "ElectricCharge";
+
+        /// <summary>
+        /// The ship as one stage: its running fuel engines and the propellant they reach, its running engines that burn only
+        /// electric charge (Kris's Jibar Side Thrusters), and its power. The problem says why it can't be read, or is null.
+        /// </summary>
+        /// <remarks>
+        /// An engine whose propellants have no mass and include ElectricCharge burns only electric charge: KSP draws a massless
+        /// propellant at "mass flow (t/s) × ratio", so it asks for thrust / (Isp g0) / 1000 × ratio charge a second at full
+        /// throttle (Flip and Burn's cycle 13 rule; the GIANT: 191,194 a second). A fuel engine that also burns some charge
+        /// has that draw left out.
+        /// </remarks>
         public static ShipModel ReadShip(Vessel vessel, out string problem)
         {
             problem = null;
             List<ModuleEngines> engines = vessel.FindPartModulesImplementing<ModuleEngines>()
                 .Where(e => e.EngineIgnited && e.isEnabled && !e.flameout)
                 .ToList();
-            var ship = new ShipModel { Mass = vessel.totalMass * 1000.0 };
+            var ship = new ShipModel { Mass = vessel.totalMass * 1000.0, Power = ReadPower(vessel) };
             if (engines.Count == 0)
             {
                 problem = "No engine is running. Stage or activate the engine that will land the ship.";
                 return ship;
             }
 
-            double thrust = 0, flow = 0, seaLevelThrust = 0;
-            var reach = new Dictionary<int, double>();          // resource id -> units the engines can reach
-            Dictionary<int, double> mix = null;                 // resource id -> units per unit of mix (the first engine's)
+            double thrust = 0, flow = 0, seaLevelThrust = 0;                // fuel engines
+            double eThrust = 0, eFlow = 0, eSeaLevelThrust = 0, charge = 0;  // electric engines
+            var reach = new Dictionary<int, double>();          // resource id -> units the fuel engines can reach
+            Dictionary<int, double> mix = null;                 // resource id -> units per unit of mix (the first fuel engine's)
             var density = new Dictionary<int, double>();        // resource id -> kg per unit
             foreach (ModuleEngines e in engines)
             {
                 double t = e.maxThrust * (e.thrustPercentage / 100.0) * 1000.0;   // kN -> N
                 double ispVac = e.atmosphereCurve.Evaluate(0f), ispSea = e.atmosphereCurve.Evaluate(1f);
                 if (!(t > 0) || !(ispVac > 0)) continue;
-                double f = t / (ispVac * ShipModel.G0);
-                thrust += t;
-                flow += f;
-                seaLevelThrust += f * ispSea * ShipModel.G0;
+                double f = t / (ispVac * ShipModel.G0);   // kg/s
+                if (e.propellants.Any(p => p.name == ElectricCharge) &&
+                    e.propellants.All(p => (PartResourceLibrary.Instance.GetDefinition(p.name)?.density ?? 0) <= 0))
+                {
+                    eThrust += t;
+                    eFlow += f;
+                    eSeaLevelThrust += f * ispSea * ShipModel.G0;
+                    charge += f / 1000.0 * e.propellants.Where(p => p.name == ElectricCharge).Sum(p => (double)p.ratio);
+                    continue;
+                }
 
                 var engineMix = new Dictionary<int, double>();
                 foreach (Propellant p in e.propellants)
@@ -72,24 +91,161 @@ namespace SpeedLimitLanding
                     density[def.id] = def.density * 1000.0;   // t -> kg
                 }
 
+                if (engineMix.Count == 0) continue;   // burns nothing with mass and no charge: nothing to model
+                thrust += t;
+                flow += f;
+                seaLevelThrust += f * ispSea * ShipModel.G0;
                 mix ??= engineMix;
             }
 
-            if (!(thrust > 0) || mix == null || mix.Count == 0)
+            if (eThrust > 0)
             {
-                problem = "The running engines report no thrust or burn nothing KSP can weigh.";
-                return ship;
+                ship.ElectricThrust = eThrust;
+                ship.ElectricVacuumIsp = eThrust / (eFlow * ShipModel.G0);
+                ship.ElectricSeaLevelIsp = eSeaLevelThrust / (eFlow * ShipModel.G0);
+                ship.ChargeAtFull = charge;
             }
 
-            ship.VacuumThrust = thrust;
-            ship.VacuumIsp = thrust / (flow * ShipModel.G0);
-            ship.SeaLevelIsp = seaLevelThrust / (flow * ShipModel.G0);
+            if (thrust > 0 && mix != null)
+            {
+                ship.VacuumThrust = thrust;
+                ship.VacuumIsp = thrust / (flow * ShipModel.G0);
+                ship.SeaLevelIsp = seaLevelThrust / (flow * ShipModel.G0);
+                // Units of mix until the first propellant runs out, times the mix's mass per unit.
+                double units = mix.Min(kv => (reach.TryGetValue(kv.Key, out double a) ? a : 0) / kv.Value);
+                double kgPerUnit = mix.Sum(kv => kv.Value * density[kv.Key]);
+                ship.Propellant = Math.Max(0, Math.Min(units * kgPerUnit, ship.Mass * 0.999));
+            }
 
-            // Units of mix until the first propellant runs out, times the mix's mass per unit.
-            double units = mix.Min(kv => (reach.TryGetValue(kv.Key, out double a) ? a : 0) / kv.Value);
-            double kgPerUnit = mix.Sum(kv => kv.Value * density[kv.Key]);
-            ship.Propellant = Math.Max(0, Math.Min(units * kgPerUnit, ship.Mass * 0.999));
+            if (!ship.HasFuelEngines && !ship.HasElectricEngines)
+                problem = "The running engines report no thrust.";
             return ship;
+        }
+
+        /// <summary>
+        /// The ship's power (adapted from Flip and Burn's cycle 13 reader): charge stored and the batteries' capacity; parts
+        /// that make charge, each for as long as its fuel lasts (stock ModuleGenerator; ModuleResourceConverter, which Kris's
+        /// Jibar Fusion Reactors and fuel cells use; KSP Interstellar's generators); solar panels' output in full sunlight here.
+        /// Parts that are switched off (or folded) are named, not counted.
+        /// </summary>
+        public static PowerModel ReadPower(Vessel vessel)
+        {
+            var power = new PowerModel();
+            double home = FlightGlobals.GetHomeBody()?.orbit?.semiMajorAxis ?? double.NaN;
+            double sun = Planetarium.fetch?.Sun != null ? (vessel.GetWorldPos3D() - Planetarium.fetch.Sun.position).magnitude : double.NaN;
+            double solarScale = home > 0 && sun > 0 ? (home / sun) * (home / sun) : 1;
+            foreach (Part part in vessel.parts)
+            {
+                PartResource ec = part.Resources.Get(ElectricCharge);
+                if (ec != null)
+                {
+                    power.Stored += ec.amount;
+                    power.Capacity += ec.maxAmount;
+                }
+
+                foreach (PartModule m in part.Modules)
+                {
+                    try
+                    {
+                        switch (m)
+                        {
+                            case ModuleDeployableSolarPanel panel when panel.resourceName == ElectricCharge:
+                                double rated = panel.chargeRate * Math.Max(0, panel.efficiencyMult) * solarScale;
+                                if (panel.deployState == ModuleDeployablePart.DeployState.EXTENDED || !panel.useAnimation) power.Solar += rated;
+                                else if (panel.deployState == ModuleDeployablePart.DeployState.RETRACTED && rated > 0) power.SwitchedOff.Add("solar panel");
+                                break;
+                            case ModuleGenerator gen:
+                            {
+                                double rate = gen.resHandler.outputResources.Where(r => r.name == ElectricCharge).Sum(r => r.rate);
+                                if (!(rate > 0)) break;
+                                double lasts = FuelSeconds(part, gen.resHandler.inputResources.Select(r => (r.name, r.rate)));
+                                string kind = Kind(part, lasts);
+                                if (gen.generatorIsActive || gen.isAlwaysActive) power.Sources.Add(new PowerSource(kind, rate, lasts));
+                                else power.SwitchedOff.Add(kind);
+                                break;
+                            }
+                            case BaseConverter conv:
+                            {
+                                // ModuleResourceConverter: Kris's Jibar Fusion Reactors (which burn pellets) and fuel cells alike.
+                                // Each makes its output for as long as its inputs with mass last.
+                                double make = conv.outputList.Where(r => r.ResourceName == ElectricCharge).Sum(r => r.Ratio);
+                                if (!(make > 0)) break;
+                                double lasts = FuelSeconds(part, conv.inputList.Select(r => (r.ResourceName, r.Ratio)));
+                                string kind = Kind(part, lasts);
+                                if (conv.IsActivated || conv.AlwaysActive) power.Sources.Add(new PowerSource(kind, make, lasts));
+                                else power.SwitchedOff.Add(kind);
+                                break;
+                            }
+                            default:
+                            {
+                                double kspi = KspiGeneratorOutput(m);
+                                if (kspi > 0) power.Sources.Add(new PowerSource("reactor", kspi, double.PositiveInfinity));
+                                if (IsKspiReactor(m) && !KspiReactorOn(m)) power.SwitchedOff.Add("reactor");
+                                break;
+                            }
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // A module in an odd state: leave it out.
+                    }
+                }
+            }
+
+            return power;
+        }
+
+        private static string Kind(Part part, double lasts) =>
+            part.partInfo.title.IndexOf("reactor", StringComparison.OrdinalIgnoreCase) >= 0 ? "reactor" :
+            double.IsPositiveInfinity(lasts) ? "generator" : "fuel cell";
+
+        // How long the inputs with mass of a part that makes charge last (s); infinite if it burns nothing.
+        private static double FuelSeconds(Part part, IEnumerable<(string name, double rate)> inputs)
+        {
+            double seconds = double.PositiveInfinity;
+            foreach ((string name, double rate) in inputs)
+            {
+                PartResourceDefinition def = PartResourceLibrary.Instance.GetDefinition(name);
+                if (def == null || !(def.density > 0) || !(rate > 0)) continue;
+                part.GetConnectedResourceTotals(def.id, out double amount, out double _, true);
+                seconds = Math.Min(seconds, amount / rate);
+            }
+
+            return seconds;
+        }
+
+        // KSP Interstellar (by reflection, as Flip and Burn reads it): a generator's maximumElectricPower in megawatts
+        // (1 MW = 1,000 charge a second); a reactor's own IsEnabled.
+        private static double KspiGeneratorOutput(PartModule m)
+        {
+            for (Type t = m.GetType(); t != null && t != typeof(PartModule); t = t.BaseType)
+            {
+                if (t.Name != "FNGenerator") continue;
+                FieldInfo f = t.GetField("maximumElectricPower", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+                if (f == null) return 0;
+                double mw = Convert.ToDouble(f.GetValue(m));
+                return mw > 0 ? mw * 1000 : 0;
+            }
+
+            return 0;
+        }
+
+        private static bool KspiReactorOn(PartModule m)
+        {
+            for (Type t = m.GetType(); t != null && t != typeof(PartModule); t = t.BaseType)
+            {
+                FieldInfo f = t.GetField("IsEnabled", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly);
+                if (f != null) return f.GetValue(m) is true;
+            }
+
+            return true;
+        }
+
+        private static bool IsKspiReactor(PartModule m)
+        {
+            for (Type t = m.GetType(); t != null && t != typeof(PartModule); t = t.BaseType)
+                if (t.Name == "InterstellarReactor") return true;
+            return false;
         }
 
         /// <summary>
@@ -103,6 +259,8 @@ namespace SpeedLimitLanding
                 Name = body.bodyName, Mu = body.gravParameter, Radius = body.Radius, Spin = Frame.ToVec(body.angularVelocity),
                 AtmosphereHeight = body.atmosphere ? body.atmosphereDepth : 0,
             };
+            CelestialBody star = Planetarium.fetch?.Sun;
+            if (star != null && star != body) model.SunDirection = Frame.ToVec((star.position - body.position).normalized);
             if (vessel != null)
             {
                 Vec3 r = Frame.ToVec(vessel.CoMD - body.position);

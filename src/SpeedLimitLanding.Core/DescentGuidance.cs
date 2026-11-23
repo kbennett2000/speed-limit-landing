@@ -87,6 +87,8 @@ namespace SpeedLimitLanding.Core
         public const double UprightHeight = 150;         // below this the ship stays within MaxTiltNearGround of upright
         public const double MaxTiltNearGround = 15 * Math.PI / 180;
         public const double MaxBrakingAccel = 15;        // m/s²: the most braking any path plans on, whatever the engines
+        public const double MaxAcceleration = 4 * 9.80665; // m/s²: the guidance never asks for more than 4 g, however strong the engines
+                                                          // (Kris's electric ships can push 30 g, more than their parts' joints take)
         public const double AimHeightMax = 3000;         // m: far out, aim this far above the target, then come down to it
         public const double TerrainGuardHeight = 1500;   // m: far from the target and this low, stop descending
         private const double VelocityTimeConstant = 1.5; // s: how hard the throttle chases the wanted velocity
@@ -174,7 +176,9 @@ namespace SpeedLimitLanding.Core
             Vec3 up = s.Position.Normalized();
             Vec3 v = s.SurfaceVelocity;
             double speed = v.Length;
-            double aMax = Math.Max(s.MaxThrustAccel, 1e-6);
+            // The most the guidance ever asks for (MaxAcceleration), and what full throttle gives: throttle = asked / full.
+            double full = Math.Max(s.MaxThrustAccel, 1e-6);
+            double aMax = Math.Min(full, MaxAcceleration);
 
             if (s.Landed || Phase == DescentPhase.Landed)
             {
@@ -194,7 +198,7 @@ namespace SpeedLimitLanding.Core
                     {
                         Vec3 retro = -s.OrbitalVelocity.Normalized();
                         // Ease off over the last few km of periapsis change so it isn't overshot much.
-                        double throttle = Clamp((periapsis - DeorbitPeriapsis) / 5000, 0.05, 1) * PointingGate(s.Facing, retro);
+                        double throttle = Math.Min(Clamp((periapsis - DeorbitPeriapsis) / 5000, 0.05, 1), aMax / full) * PointingGate(s.Facing, retro);
                         lastDirection = retro;
                         return new GuidanceCommand { Direction = retro, Throttle = throttle, Phase = Phase, DesiredVelocity = v };
                     }
@@ -220,7 +224,8 @@ namespace SpeedLimitLanding.Core
                     // Full throttle until within about a second of the cruise speed, then ease off so it isn't undershot much,
                     // always with enough to beat the part of gravity that's speeding the ship up.
                     double gravityAlong = Math.Max(0, Vec3.Dot(retro, up)) * s.Gravity;
-                    double throttle = Clamp((speed - SlowdownEndSpeed + gravityAlong) / aMax + 0.05, 0, 1) * PointingGate(s.Facing, retro);
+                    double accel = Math.Min(speed - SlowdownEndSpeed + gravityAlong + 0.05 * aMax, aMax);
+                    double throttle = Clamp(accel / full, 0, 1) * PointingGate(s.Facing, retro);
                     lastDirection = retro;
                     return new GuidanceCommand
                     {
@@ -276,7 +281,7 @@ namespace SpeedLimitLanding.Core
                 if (hr < TerrainGuardHeight && distance > 2 * hr)
                 {
                     double climb = Vec3.Dot(desired, up);
-                    double floor = -Math.Max(hr - 300, 0) / 10;
+                    double floor = (300 - hr) / 10;   // descend no faster than this; below 300 m, climb back up
                     if (climb < floor) desired += up * (floor - climb);
                 }
             }
@@ -306,11 +311,11 @@ namespace SpeedLimitLanding.Core
             if (speed > GovernorSpeed)
             {
                 direction = -v / speed;
-                wanted = 1;
+                wanted = aMax / full;
             }
             else
             {
-                wanted = thrust.Length / aMax;
+                wanted = Math.Min(thrust.Length, aMax) / full;
                 direction = pointing.Normalized();
             }
 

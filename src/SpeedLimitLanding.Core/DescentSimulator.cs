@@ -17,11 +17,15 @@ namespace SpeedLimitLanding.Core
 
         /// <summary>Record a trace point this often (s); 0 for none.</summary>
         public double TraceEvery;
+
+        /// <summary>Count the solar panels (in sunlight). The planner flies again without them when any of the descent is in
+        /// the planet's shadow, so they count only at their weakest.</summary>
+        public bool Solar = true;
     }
 
     public struct TracePoint
     {
-        public double Time, Altitude, Speed, VerticalSpeed, Distance, Throttle, Propellant;
+        public double Time, Altitude, Speed, VerticalSpeed, Distance, Throttle, Propellant, Charge, Accel;
         public DescentPhase Phase;
     }
 
@@ -54,19 +58,35 @@ namespace SpeedLimitLanding.Core
         /// <summary>Where the tanks ran dry, if they did.</summary>
         public double DryAltitude = double.NaN, DryDistance = double.NaN;
 
+        /// <summary>The batteries ran down to their floor while the electric engines needed more than the ship makes.</summary>
+        public bool PowerShort;
+
+        /// <summary>Where that first happened.</summary>
+        public double PowerShortAltitude = double.NaN, PowerShortDistance = double.NaN;
+
+        /// <summary>Charge taken from the batteries over the flight (net of what the ship made), and the least left in them.</summary>
+        public double ChargeUsed, LowestCharge = double.NaN;
+
+        /// <summary>Some of the descent was in the planet's shadow (solar panels make nothing there).</summary>
+        public bool EnteredShadow;
+
         /// <summary>Where the ship was when the slowdown ended, its surface velocity and the target then (for the planner).</summary>
         public Vec3 SlowdownEndPosition, SlowdownEndVelocity, SlowdownEndTarget;
 
         public readonly List<TracePoint> Trace = new List<TracePoint>();
 
-        public bool Landed(double limit) => TouchedDown && Safe && !OutOfFuel && !OverLimit && Miss < LandingPlanner.MaxMiss &&
+        /// <summary>Landed on the target in one piece, never over the limit after the slowdown. (A mixed ship can run its
+        /// tanks dry and finish on its electric engines, or the other way round: that still counts.)</summary>
+        public bool Landed(double limit) => TouchedDown && Safe && !OverLimit && Miss < LandingPlanner.MaxMiss &&
                                             MaxSpeedAfterSlowdown <= limit;
     }
 
     /// <summary>
     /// Flies <see cref="DescentGuidance"/> from a moment in orbit to the ground: point mass, inverse-square gravity, the
-    /// body's spin carrying the target round, propellant burnt at the engines' fixed flow, thrust following the Isp at the
-    /// local pressure, a limited turn rate, optional drag over a flat ground at the target's height.
+    /// body's spin carrying the target round, propellant burnt at the fuel engines' fixed flow, thrust following the Isp at
+    /// the local pressure, electric engines drawing charge from what the ship makes and then its batteries (down to their
+    /// floor; past that they get only what the ship makes), a limited turn rate, optional drag over a flat ground at the
+    /// target's height.
     /// </summary>
     public static class DescentSimulator
     {
@@ -84,6 +104,9 @@ namespace SpeedLimitLanding.Core
             double targetRadius = target.Length;
             double flow = ship.FullFlow;
             double mass = ship.Mass, propellant = ship.Propellant;
+            PowerModel power = ship.Power ?? new PowerModel();
+            double charge = power.Stored, floor = power.Floor, capacity = Math.Max(power.Capacity, power.Stored);
+            bool electric = ship.HasElectricEngines;
             Vec3 r = position, v = velocity;
             Vec3 facing = (-(v - Vec3.Cross(body.Spin, r))).Normalized();
             double turn = settings.TurnRateDeg * Math.PI / 180;
@@ -128,8 +151,18 @@ namespace SpeedLimitLanding.Core
                     break;
                 }
 
+                bool shadow = body.InShadow(r);
+                if (shadow) result.EnteredShadow = true;
+                double supply = power.SupplyAt(t, settings.Solar && !shadow);
                 double pressure = body.PressureAt(altitude);
-                double maxAccel = propellant > 0 ? ship.ThrustAt(pressure) / mass : 0;
+                double fuelThrust = propellant > 0 ? ship.FuelThrustAt(pressure) : 0;
+                // What the electric engines can have at full throttle: everything while the batteries are above their floor,
+                // otherwise only what the ship makes.
+                double electricAvailable = !electric ? 0 : charge > floor + 1e-6 ? 1 : Math.Min(1, supply / ship.ChargeAtFull);
+                double electricThrust = ship.ElectricThrustAt(pressure);
+                double maxAccel = (fuelThrust + electricThrust * electricAvailable) / mass;
+                if (!(maxAccel > 0) && !electric && propellant <= 0) break;   // nothing left to push with: the rest is a fall
+
                 double gravity = body.Mu / (radius * radius);
                 GuidanceCommand cmd = guidance.Step(new GuidanceInput
                 {
@@ -145,13 +178,52 @@ namespace SpeedLimitLanding.Core
                     result.Trace.Add(new TracePoint
                     {
                         Time = t, Altitude = altitude, Speed = speed, VerticalSpeed = Vec3.Dot(surfaceVelocity, r / radius),
-                        Distance = GroundDistance(r, tgt, targetRadius), Throttle = cmd.Throttle, Propellant = propellant, Phase = cmd.Phase,
+                        Distance = GroundDistance(r, tgt, targetRadius), Throttle = cmd.Throttle, Propellant = propellant, Charge = charge,
+                        Phase = cmd.Phase,
                     });
                     nextTrace = t + settings.TraceEvery;
                 }
 
-                double throttle = propellant > 0 ? cmd.Throttle : 0;
-                Vec3 accel = r * (-gravity / radius) + facing * (maxAccel * throttle);
+                // The guidance's throttle was worked out against maxAccel; turn it into each kind of engine's share.
+                double throttle = cmd.Throttle;
+
+                // Electric engines: they ask for charge at the throttle; the ship's supply goes first, then the batteries
+                // down to their floor. Short of that they make only the share of thrust the charge they get allows (KSP
+                // starves an engine in proportion), and none below a tenth (it flames out).
+                double electricShareNow = 0;
+                if (electric && throttle > 0)
+                {
+                    double want = ship.ChargeAtFull * throttle;
+                    double fromBattery = Math.Max(0, charge - floor) / dt;
+                    double got = Math.Min(want, supply + fromBattery);
+                    electricShareNow = want > 0 ? got / want : 0;
+                    if (electricShareNow < 0.1) electricShareNow = 0;
+                    if (electricShareNow < 0.999 && !result.PowerShort)
+                    {
+                        result.PowerShort = true;
+                        result.PowerShortAltitude = altitude;
+                        result.PowerShortDistance = GroundDistance(r, tgt, targetRadius);
+                    }
+
+                    charge += (supply - want * electricShareNow) * dt;
+                }
+                else if (electric)
+                {
+                    charge += supply * dt;
+                }
+
+                charge = Math.Min(Math.Max(charge, 0), capacity);
+                if (double.IsNaN(result.LowestCharge) || charge < result.LowestCharge) result.LowestCharge = charge;
+
+                double fuelShare = fuelThrust > 0 ? throttle : 0;
+                double thrustApplied = fuelThrust * fuelShare + electricThrust * throttle * electricShareNow;
+                if (settings.TraceEvery > 0 && result.Trace.Count > 0 && result.Trace[result.Trace.Count - 1].Time == t)
+                {
+                    TracePoint last = result.Trace[result.Trace.Count - 1];
+                    last.Accel = thrustApplied / mass;
+                    result.Trace[result.Trace.Count - 1] = last;
+                }
+                Vec3 accel = r * (-gravity / radius) + facing * (thrustApplied / mass);
                 if (settings.DragArea > 0)
                 {
                     double rho = body.DensityAt(altitude);
@@ -160,23 +232,24 @@ namespace SpeedLimitLanding.Core
 
                 v += accel * dt;
                 r += v * dt;
-                double burnt = flow * throttle * dt;
+                double burnt = flow * fuelShare * dt;
                 if (burnt > propellant) burnt = propellant;
                 propellant -= burnt;
                 mass -= burnt;
                 result.PropellantUsed += burnt;
-                if (propellant <= 0 && !result.OutOfFuel && throttle > 0)
+                if (propellant <= 0 && !result.OutOfFuel && burnt > 0)
                 {
                     result.OutOfFuel = true;
                     result.DryAltitude = altitude;
                     result.DryDistance = GroundDistance(r, tgt, targetRadius);
-                    // With nothing left the rest is a fall; no need to fly it.
-                    break;
+                    // With no electric engines to carry on, the rest is a fall; no need to fly it.
+                    if (!electric) break;
                 }
 
                 t += dt;
             }
 
+            result.ChargeUsed = power.Stored - charge;
             result.Duration = t;
             return result;
         }
