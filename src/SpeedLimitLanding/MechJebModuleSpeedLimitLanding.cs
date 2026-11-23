@@ -64,7 +64,7 @@ namespace SpeedLimitLanding
             if (t == null || !t.PositionTargetExists || t.targetBody == null) return null;
             double lat = t.targetLatitude, lon = t.targetLongitude;
             LandingTarget pad = PadsHere().FirstOrDefault(p => p.Body == t.targetBody &&
-                                                             Math.Abs(p.Latitude - lat) < 1e-6 && Math.Abs(p.Longitude - lon) < 1e-6);
+                                                             Math.Abs(p.Latitude - lat) < 1e-4 && Math.Abs(p.Longitude - lon) < 1e-4);   // MechJeb keeps the angles slightly rounded
             return new LandingTarget { Body = t.targetBody, Latitude = lat, Longitude = lon, Name = pad?.Name ?? "" };
         }
 
