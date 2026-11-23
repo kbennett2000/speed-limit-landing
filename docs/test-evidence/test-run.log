@@ -1,21 +1,22 @@
-# Speed Limit Landing in-game test 2026-11-23T00:09:15Z, proofs 'all'
-[LOG 16:57:26.811] AssemblyLoader: KSPAssembly 'MechJeb2' V2.15.3
-[LOG 16:57:26.825] AssemblyLoader: KSPAssembly 'SpeedLimitLanding' V0.1.0
-[LOG 16:57:26.825] AssemblyLoader: KSPAssembly 'SpeedLimitLanding.TestHarness' V0.1.0
+# Speed Limit Landing in-game test 2026-11-23T00:18:36Z, proofs 'all'
+[LOG 17:10:28.175] AssemblyLoader: KSPAssembly 'MechJeb2' V2.15.3
+[LOG 17:10:28.189] AssemblyLoader: KSPAssembly 'SpeedLimitLanding' V0.1.0
+[LOG 17:10:28.189] AssemblyLoader: KSPAssembly 'SpeedLimitLanding.TestHarness' V0.1.0
 MechJeb2 v2.15.0.0 / v / v2.15.3.1
-[LOG 17:04:22.256] [SpeedLimitLanding] loaded
-[LOG 17:04:22.256] [SpeedLimitLanding.Test] step 1: harness active (-speedlimitlanding-test given)
-[LOG 17:04:27.698] [SpeedLimitLanding.Test] proofs: all (refuse, land)
-[LOG 17:04:28.833] [SpeedLimitLanding.Test] step 2: loaded save 'SpeedLimitLanding-Test/quicksave' (mode SANDBOX); launching '/run/media/kb/2TB 02/SteamLibrary/steamapps/common/Kerbal Space Program/KSP_Data/../saves/SpeedLimitLanding-Test/Ships/VAB/SLL Test Lander.craft' from LaunchPad
-[LOG 17:05:00.308] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:05:30.802] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:06:00.847] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:06:30.932] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:07:00.997] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:07:31.066] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:08:01.177] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:08:31.674] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
-[LOG 17:09:01.882] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:17:20.792] [SpeedLimitLanding] loaded
+[LOG 17:17:20.792] [SpeedLimitLanding.Test] step 1: harness active (-speedlimitlanding-test given)
+[LOG 17:17:26.071] [SpeedLimitLanding.Test] proofs: all (refuse, land)
+[LOG 17:17:27.216] [SpeedLimitLanding.Test] step 2: loaded save 'SpeedLimitLanding-Test/quicksave' (mode SANDBOX); going to the Space Center first (launching straight from the main menu finds no launch pad spawn point)
+[LOG 17:17:40.902] [SpeedLimitLanding.Test] step 2: at the Space Center; launching '/run/media/kb/2TB 02/SteamLibrary/steamapps/common/Kerbal Space Program/KSP_Data/../saves/SpeedLimitLanding-Test/Ships/VAB/SLL Test Lander.craft' from LaunchPad
+[LOG 17:18:12.348] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (FLIGHT, active vessel SLL Test Lander)
+[LOG 17:18:12.858] [SpeedLimitLanding.Test] step 3: on the pad: 'SLL Test Lander', PRELAUNCH, 11 parts, 79.300 t
+[LOG 17:18:12.860] [SpeedLimitLanding.Test] step 3: MechJeb menu lists 'Speed Limit Landing': True
+[LOG 17:18:15.869] [SpeedLimitLanding.Test] step 4: cheat (test only): Set Orbit, Kerbin 90 km circular, equatorial
+[LOG 17:18:25.229] [SpeedLimitLanding.Test] step 4: in orbit: ORBITING, altitude 89993 m, periapsis 90000 m, apoapsis 90000 m, speed over the ground 2061.2 m/s; 1 engine(s) activated; parts 11
+[LOG 17:18:25.229] [SpeedLimitLanding.Test] step 4: frame check: |obt - srf| 201.18 m/s, |spin x r| 201.18 m/s, angle between 0.0 deg
+[LOG 17:18:25.234] [SpeedLimitLanding.Test] step 5: opened the 'Speed Limit Landing' window; launch pads on Kerbin: #autoLOC 8006103 (45.2896, 136.1100), #autoLOC 8002113 (-6.5604, -143.9500), #autoLOC 6006117 (8.3858, -179.6977), #autoLOC 6006118 (-49.8026, -120.7661), #autoLOC 6006119 (3.7478, -72.2133), #autoLOC 6006120 (73.5615, 84.2480)
+[ERR 17:18:25.234] [SpeedLimitLanding.Test] FAILED at step 5: no launch pad called 'KSC Launch Pad'
+[LOG 17:18:25.234] [SpeedLimitLanding.Test] step 99: done (failed), quitting KSP
 # Error or exception lines mentioning SpeedLimitLanding (the harness's own lines aside): 0
 # Stack frames in SpeedLimitLanding code: 0
 # Stack frames in MechJeb code: 0

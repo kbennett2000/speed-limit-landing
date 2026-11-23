@@ -138,6 +138,33 @@ namespace SpeedLimitLanding
         public static List<LandingTarget> LaunchPads(CelestialBody body)
         {
             var pads = new List<LandingTarget>();
+            // KSC's own pad is a Space Center facility, not one of the "launch sites" (those are the other pads).
+            try
+            {
+                if (PSystemSetup.Instance != null && body == FlightGlobals.GetHomeBody())
+                {
+                    foreach (PSystemSetup.SpaceCenterFacility facility in PSystemSetup.Instance.SpaceCenterFacilities)
+                    {
+                        if (facility.name != "LaunchPad" || facility.spawnPoints == null || facility.spawnPoints.Length == 0) continue;
+                        PSystemSetup.SpaceCenterFacility.SpawnPoint point = facility.spawnPoints[0];
+                        double lat = point.latitude, lon = point.longitude;
+                        Transform t = point.GetSpawnPointTransform();
+                        if (t != null)
+                        {
+                            lat = body.GetLatitude(t.position);
+                            lon = body.GetLongitude(t.position);
+                        }
+
+                        if (lat == 0 && lon == 0) continue;
+                        pads.Add(new LandingTarget { Body = body, Latitude = lat, Longitude = lon, Name = "KSC Launch Pad" });
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[SpeedLimitLanding] couldn't read the KSC launch pad: " + e.Message);
+            }
+
             try
             {
                 if (PSystemSetup.Instance != null)
@@ -187,7 +214,9 @@ namespace SpeedLimitLanding
         private static string PadName(string siteName, string pointName)
         {
             string n = string.IsNullOrEmpty(siteName) ? pointName : siteName;
-            n = (n ?? "Launch pad").Replace("_", " ");
+            if (string.IsNullOrEmpty(n)) return "Launch pad";
+            if (n.StartsWith("#")) n = KSP.Localization.Localizer.Format(n);   // stock names are localisation tags
+            n = n.Replace("_", " ");
             return n == "LaunchPad" ? "KSC Launch Pad" : n;
         }
 
