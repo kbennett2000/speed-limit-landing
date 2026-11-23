@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Linq;
 using SpeedLimitLanding.Core;
 using MuMech;
 using UnityEngine;
@@ -42,6 +43,12 @@ namespace SpeedLimitLanding
 
         public string Status { get; private set; } = "";
 
+        /// <summary>Something the player must know while flying (the tanks ran dry, the batteries ran down); empty otherwise.</summary>
+        public string Notice { get; private set; } = "";
+
+        private bool fuelOutSeen, powerShortSeen;
+        private double noThrustSince = double.NaN, nextResourceCheck;
+
         private bool gearDown, landedSeen;
         private double landedAt, lastAirborneSpeed, nextLog;
 
@@ -57,6 +64,10 @@ namespace SpeedLimitLanding
             TouchdownDistance = double.NaN;
             TouchdownSpeed = double.NaN;
             Outcome = "";
+            Notice = "";
+            fuelOutSeen = powerShortSeen = false;
+            noThrustSince = double.NaN;
+            nextResourceCheck = 0;
             gearDown = landedSeen = false;
             nextLog = 0;
 
@@ -158,7 +169,7 @@ namespace SpeedLimitLanding
                 SurfaceVelocity = surfaceVelocity,
                 OrbitalVelocity = orbitalVelocity,
                 Target = Frame.ToVec(Target.Position()),
-                Facing = Frame.ToVec(VesselState.forward.normalized),
+                Facing = Frame.ToVec(ThrustDirection()),
                 MaxThrustAccel = VesselState.maxThrustAccel,
                 Gravity = VesselState.localg,
                 HeightAboveGround = HeightAboveGround(),
@@ -184,7 +195,7 @@ namespace SpeedLimitLanding
             if (cmd.Phase != before)
                 Debug.Log($"[SpeedLimitLanding] phase {before} -> {cmd.Phase} at {Vessel.altitude.ToString("0", Inv)} m, speed {speed.ToString("0.0", Inv)} m/s");
 
-            Core.Attitude.attitudeTo(Frame.ToWorld(cmd.Direction), AttitudeReference.INERTIAL, this);
+            Core.Attitude.attitudeTo(ForwardFor(Frame.ToWorld(cmd.Direction)), AttitudeReference.INERTIAL, this);
             Core.Thrust.TargetThrottle = (float)cmd.Throttle;
             if (cmd.Gear && !gearDown)
             {
@@ -197,6 +208,7 @@ namespace SpeedLimitLanding
             if (cmd.Phase == DescentPhase.Coast) WarpToSlowdown(now, speed);
 
             double distance = KspAdapters.GroundDistance(MainBody, Vessel.latitude, Vessel.longitude, Target.Latitude, Target.Longitude);
+            if (!landed && WatchFuelAndPower(now, distance)) return;
             Status = $"{PhaseName(cmd.Phase)}: {speed.ToString("0", Inv)} m/s over the ground, {Km(distance)} to go";
             if (now >= nextLog)
             {
@@ -211,7 +223,10 @@ namespace SpeedLimitLanding
                     "throttle=" + cmd.Throttle.ToString("0.00", Inv),
                     "aim=" + Vector3d.Angle(VesselState.forward, Frame.ToWorld(cmd.Direction)).ToString("0.0", Inv),
                     "maxAfterSlowdown=" + (double.IsNaN(MaxSpeedAfterSlowdown) ? "-" : MaxSpeedAfterSlowdown.ToString("0.0", Inv)),
-                    "mass=" + Vessel.totalMass.ToString("0.000", Inv)));
+                    "mass=" + Vessel.totalMass.ToString("0.000", Inv),
+                    "ec=" + ChargeStored(out double capacity).ToString("0", Inv),
+                    "ecMax=" + capacity.ToString("0", Inv),
+                    "accelMax=" + VesselState.maxThrustAccel.ToString("0.0", Inv)));
             }
 
             if (landed)
@@ -270,6 +285,98 @@ namespace SpeedLimitLanding
             }
 
             return mechJeb;
+        }
+
+        /// <summary>Where the running engines push, in the world (the ship's forward when it can't tell).</summary>
+        private Vector3d ThrustDirection()
+        {
+            Vector3d thrust = VesselState.thrustVectorMaxThrottle;
+            return thrust.magnitude > 1e-3 ? thrust.normalized : VesselState.forward.normalized;
+        }
+
+        /// <summary>
+        /// The forward direction to ask MechJeb for so the engines push along <paramref name="wanted"/>. MechJeb points the
+        /// ship's forward; when the engines push off that axis (side thrusters on some of Kris's ships), the ship is turned by
+        /// the same offset.
+        /// </summary>
+        private Vector3d ForwardFor(Vector3d wanted)
+        {
+            Vector3d forward = VesselState.forward.normalized, thrust = ThrustDirection();
+            if (Vector3d.Angle(forward, thrust) < 1) return wanted;
+            return (Vector3d)(Quaternion.FromToRotation((Vector3)thrust, (Vector3)forward) * (Vector3)wanted);
+        }
+
+        private double ChargeStored(out double capacity)
+        {
+            double stored = 0;
+            capacity = 0;
+            foreach (Part p in Vessel.parts)
+            {
+                PartResource r = p.Resources.Get(KspAdapters.ElectricCharge);
+                if (r == null) continue;
+                stored += r.amount;
+                capacity += r.maxAmount;
+            }
+
+            return stored;
+        }
+
+        /// <summary>
+        /// Running out of fuel and running out of power are handled the same way: the player is told at once (screen message,
+        /// the window, the log) and the landing carries on with what's left; once nothing can push at all for a few seconds,
+        /// the landing stops and the ship is handed back. True when it stopped.
+        /// </summary>
+        private bool WatchFuelAndPower(double now, double distance)
+        {
+            if (now >= nextResourceCheck)
+            {
+                nextResourceCheck = now + 0.5;
+                var engines = Vessel.FindPartModulesImplementing<ModuleEngines>().Where(e => e.EngineIgnited && e.isEnabled).ToList();
+                bool IsElectric(ModuleEngines e) => e.propellants.Any(p => p.name == KspAdapters.ElectricCharge) &&
+                                                    e.propellants.All(p => (PartResourceLibrary.Instance.GetDefinition(p.name)?.density ?? 0) <= 0);
+                var fuel = engines.Where(e => !IsElectric(e)).ToList();
+                var electric = engines.Where(IsElectric).ToList();
+                double stored = ChargeStored(out double capacity);
+                bool fuelOut = fuel.Count > 0 && fuel.All(e => e.flameout || e.getFlameoutState);
+                bool powerShort = electric.Count > 0 && (electric.All(e => e.flameout || e.getFlameoutState) || stored <= 0.01 * capacity);
+                string where = $"{Km(Vessel.altitude)} up and {Km(distance)} from the target";
+                if (fuelOut && !fuelOutSeen)
+                {
+                    fuelOutSeen = true;
+                    Announce($"Out of fuel {where}." + (electric.Count > 0 && !powerShort ? " Carrying on with the electric engines." : ""));
+                }
+
+                if (powerShort && !powerShortSeen)
+                {
+                    powerShortSeen = true;
+                    Announce($"Out of power {where}: the batteries are flat and the ship makes less charge than the electric engines need." +
+                             (fuel.Count > 0 && !fuelOut ? " Carrying on with the fuel engines." : ""));
+                }
+            }
+
+            if ((fuelOutSeen || powerShortSeen) && VesselState.maxThrustAccel < 0.05)
+            {
+                if (double.IsNaN(noThrustSince)) noThrustSince = now;
+                if (now - noThrustSince > 3)
+                {
+                    string what = fuelOutSeen && powerShortSeen ? "out of fuel and power" : fuelOutSeen ? "out of fuel" : "out of power";
+                    Stop($"Stopped: {what} {Km(Vessel.altitude)} up and {Km(distance)} from the target, with nothing left to slow the ship. The ship is yours.");
+                    return true;
+                }
+            }
+            else
+            {
+                noThrustSince = double.NaN;
+            }
+
+            return false;
+        }
+
+        private void Announce(string text)
+        {
+            Notice = text;
+            ScreenMessages.PostScreenMessage("Speed Limit Landing: " + text, 8f, ScreenMessageStyle.UPPER_CENTER);
+            Debug.Log("[SpeedLimitLanding] " + text);
         }
 
         private void WarpToSlowdown(double now, double speed)

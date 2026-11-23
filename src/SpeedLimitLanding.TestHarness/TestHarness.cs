@@ -15,7 +15,7 @@ namespace SpeedLimitLanding.TestHarness
     //   (a) "land":   at 500 m/s it lands on the KSC launch pad, logging speed over the ground the whole way.
     // Each step is logged to KSP.log as "[SpeedLimitLanding.Test] ...", then KSP quits. Without the flag it does nothing.
     [KSPAddon(KSPAddon.Startup.MainMenu, true)]
-    public class TestHarness : MonoBehaviour
+    public partial class TestHarness : MonoBehaviour
     {
         public const string Flag = "-speedlimitlanding-test";
 
@@ -53,26 +53,35 @@ namespace SpeedLimitLanding.TestHarness
             Log("step 1: harness active (" + Flag + " given)");
             yield return new WaitForSecondsRealtime(3f);
             string wanted = Environment.GetEnvironmentVariable("SPEEDLIMITLANDING_PROOFS");
-            bool Want(string name) => string.IsNullOrEmpty(wanted) || wanted.Split(',').Contains(name);
-            Log("proofs: " + (string.IsNullOrEmpty(wanted) ? "all (refuse, land)" : wanted));
+            bool Want(string name) => string.IsNullOrEmpty(wanted) ? name != "electric" : wanted.Split(',').Contains(name);
+            Log("proofs: " + (string.IsNullOrEmpty(wanted) ? "refuse, land" : wanted));
 
-            var ctx = new Context();
-            yield return Launch(ctx);
-            if (failed) yield break;
-            yield return InOrbit(ctx);
-            if (failed) yield break;
-            yield return OpenWindow(ctx);
-            if (failed) yield break;
-
-            if (Want("refuse"))
+            if (Want("refuse") || Want("land"))
             {
-                yield return ProofRefuse(ctx);
+                var ctx = new Context();
+                yield return Launch(ctx, CraftFile, ShipName);
                 if (failed) yield break;
+                yield return InOrbit(ctx);
+                if (failed) yield break;
+                yield return OpenWindow(ctx);
+                if (failed) yield break;
+
+                if (Want("refuse"))
+                {
+                    yield return ProofRefuse(ctx);
+                    if (failed) yield break;
+                }
+
+                if (Want("land"))
+                {
+                    yield return ProofLand(ctx, LandingLimit, "a");
+                    if (failed) yield break;
+                }
             }
 
-            if (Want("land"))
+            if (Want("electric"))
             {
-                yield return ProofLand(ctx);
+                yield return ProofElectric();
                 if (failed) yield break;
             }
 
@@ -91,7 +100,7 @@ namespace SpeedLimitLanding.TestHarness
         // ------------------------------------------------------------------ setup
 
         /// <summary>Load the test save and roll the test lander out onto the KSC pad (KSP's own new-launch path).</summary>
-        private IEnumerator Launch(Context ctx)
+        private IEnumerator Launch(Context ctx, string craftFile, string shipName)
         {
             try
             {
@@ -107,7 +116,7 @@ namespace SpeedLimitLanding.TestHarness
                 GamePersistence.UpdateScenarioModules(game);
                 GameEvents.onGameStatePostLoad.Fire(node);
                 HighLogic.SaveFolder = SaveFolder;
-                string craft = Path.Combine(KSPUtil.ApplicationRootPath, "saves", SaveFolder, CraftFile);
+                string craft = Path.Combine(KSPUtil.ApplicationRootPath, "saves", SaveFolder, craftFile);
                 if (!File.Exists(craft))
                 {
                     Fail("step " + step, "test craft missing: " + craft);
@@ -139,7 +148,7 @@ namespace SpeedLimitLanding.TestHarness
             yield return new WaitForSecondsRealtime(8f);
             try
             {
-                string craft = Path.Combine(KSPUtil.ApplicationRootPath, "saves", SaveFolder, CraftFile);
+                string craft = Path.Combine(KSPUtil.ApplicationRootPath, "saves", SaveFolder, craftFile);
                 Log("step " + step + ": at the Space Center; launching '" + craft + "' from LaunchPad");
                 FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", new VesselCrewManifest());
             }
@@ -155,7 +164,7 @@ namespace SpeedLimitLanding.TestHarness
             {
                 if (Time.realtimeSinceStartup > deadline)
                 {
-                    Fail("step " + step, "timed out waiting for the flight scene with MechJeb on '" + ShipName + "'");
+                    Fail("step " + step, "timed out waiting for the flight scene with MechJeb on '" + shipName + "'");
                     yield break;
                 }
 
@@ -168,7 +177,7 @@ namespace SpeedLimitLanding.TestHarness
                 }
 
                 Vessel active = HighLogic.LoadedSceneIsFlight && FlightGlobals.ready ? FlightGlobals.ActiveVessel : null;
-                if (active != null && !active.packed)
+                if (active != null && !active.packed && active.vesselName == shipName)
                 {
                     MechJebCore core = active.GetMasterMechJeb();
                     if (core != null && core.GetComputerModule<MechJebModuleSpeedLimitLanding>() != null)
@@ -278,7 +287,13 @@ namespace SpeedLimitLanding.TestHarness
                     yield break;
                 }
 
-                Log("step " + step + ": target set: " + ctx.Window.CurrentTarget().Describe());
+                LandingTarget set = ctx.Window.CurrentTarget();
+                Log("step " + step + ": target set: " + set.Describe() + " (the window's Target line)");
+                if (set.Name != Pad)
+                {
+                    Fail("step " + step, "the window names the target '" + set.Describe() + "', not '" + Pad + "'");
+                    yield break;
+                }
             }
             catch (Exception e)
             {
@@ -350,33 +365,33 @@ namespace SpeedLimitLanding.TestHarness
             if (double.IsNaN(maxAfterSlowdown) || v > maxAfterSlowdown) maxAfterSlowdown = v;
         }
 
-        private IEnumerator ProofLand(Context ctx)
+        private IEnumerator ProofLand(Context ctx, double LandingLimit, string prefix)
         {
             yield return CheckAt(ctx, LandingLimit);
             if (failed) yield break;
             LandingPlan plan = ctx.Window.Plan;
-            Log("step " + step + ": (a) limit " + LandingLimit + " m/s: " + MechJebModuleSpeedLimitLanding.Describe(plan) + "; Land offered: " + ctx.Window.CanLand);
+            Log("step " + step + ": (" + prefix + ") limit " + LandingLimit + " m/s: " + MechJebModuleSpeedLimitLanding.Describe(plan) + "; Land offered: " + ctx.Window.CanLand);
             if (!ctx.Window.CanLand)
             {
-                Fail("step " + step, "(a) expected Land to be offered at " + LandingLimit + " m/s");
+                Fail("step " + step, "(" + prefix + ") expected Land to be offered at " + LandingLimit + " m/s");
                 yield break;
             }
 
             yield return new WaitForSecondsRealtime(1f);
-            yield return Shot("a-1-can-land.png");
+            yield return Shot(prefix + "-1-can-land.png");
             step++;
 
             string why = ctx.Window.PressLand();
             if (why != null)
             {
-                Fail("step " + step, "(a) Land refused: " + why);
+                Fail("step " + step, "(" + prefix + ") Land refused: " + why);
                 yield break;
             }
 
             pilot = ctx.Window.Autopilot;
             sampled = ctx.Ship;
             sampling = true;
-            Log("step " + step + ": (a) pressed Land");
+            Log("step " + step + ": (" + prefix + ") pressed Land");
             step++;
 
             bool shotSlowdown = false, shotApproach = false;
@@ -388,7 +403,7 @@ namespace SpeedLimitLanding.TestHarness
                 if (Time.realtimeSinceStartup - realStart > 3000f)
                 {
                     pilot.Stop("Test timed out");
-                    Fail("step " + step, "(a) the landing took more than 50 real minutes");
+                    Fail("step " + step, "(" + prefix + ") the landing took more than 50 real minutes");
                     yield break;
                 }
 
@@ -396,19 +411,20 @@ namespace SpeedLimitLanding.TestHarness
                 if (pilot.Guidance != null && phase == DescentPhase.Slowdown && !shotSlowdown && ctx.Ship.srf_velocity.magnitude < 1500)
                 {
                     shotSlowdown = true;
-                    yield return Shot("a-2-slowing-down.png");
+                    yield return Shot(prefix + "-2-slowing-down.png");
                 }
 
                 if (pilot.Guidance != null && phase == DescentPhase.Approach && !shotApproach && ctx.Ship.altitude < 30000)
                 {
                     shotApproach = true;
-                    yield return Shot("a-3-at-the-limit.png");
+                    yield return Shot(prefix + "-3-at-the-limit.png");
                 }
 
                 if (Time.realtimeSinceStartup > nextReport)
                 {
                     nextReport = Time.realtimeSinceStartup + 30f;
-                    Log("step " + step + ": (a) " + pilot.Status + "; harness max after slowdown " +
+                    double ec = ctx.Ship.parts.Sum(pp => pp.Resources.Get("ElectricCharge")?.amount ?? 0);
+                    Log("step " + step + ": (" + prefix + ") " + pilot.Status + "; electric charge " + ec.ToString("0", Inv) + "; harness max after slowdown " +
                         (double.IsNaN(maxAfterSlowdown) ? "-" : maxAfterSlowdown.ToString("0.0", Inv)) + " m/s; game time since Land " +
                         (Planetarium.GetUniversalTime() - start).ToString("0", Inv) + " s");
                 }
@@ -421,13 +437,13 @@ namespace SpeedLimitLanding.TestHarness
             LandingTarget pad = ctx.Window.CurrentTarget();
             double distance = KspAdapters.GroundDistance(ctx.Ship.mainBody, ctx.Ship.latitude, ctx.Ship.longitude, pad.Latitude, pad.Longitude);
             int parts = ctx.Ship.parts.Count;
-            Log("step " + step + ": (a) result: " + pilot.Outcome);
-            Log("step " + step + ": (a) situation " + ctx.Ship.situation + ", landed at " + ctx.Ship.landedAt + ", " + distance.ToString("0.0", Inv) +
+            Log("step " + step + ": (" + prefix + ") result: " + pilot.Outcome);
+            Log("step " + step + ": (" + prefix + ") situation " + ctx.Ship.situation + ", landed at " + ctx.Ship.landedAt + ", " + distance.ToString("0.0", Inv) +
                 " m from the pad (harness's own reading), parts " + parts + " of " + ctx.Parts + ", touchdown speed " +
                 pilot.TouchdownSpeed.ToString("0.0", Inv) + " m/s");
-            Log("step " + step + ": (a) fastest speed over the ground after the slowdown: harness " + maxAfterSlowdown.ToString("0.00", Inv) +
+            Log("step " + step + ": (" + prefix + ") fastest speed over the ground after the slowdown: harness " + maxAfterSlowdown.ToString("0.00", Inv) +
                 " m/s, autopilot " + pilot.MaxSpeedAfterSlowdown.ToString("0.00", Inv) + " m/s, limit " + LandingLimit + " m/s");
-            yield return Shot("a-4-landed.png");
+            yield return Shot(prefix + "-4-landed.png");
 
             string problem = null;
             if (!ctx.Ship.Landed) problem = "not landed (" + ctx.Ship.situation + ")";
@@ -436,11 +452,11 @@ namespace SpeedLimitLanding.TestHarness
             else if (distance > 100) problem = "landed " + distance.ToString("0", Inv) + " m from the pad";
             if (problem != null)
             {
-                Fail("step " + step, "(a) " + problem);
+                Fail("step " + step, "(" + prefix + ") " + problem);
                 yield break;
             }
 
-            Log("step " + step + ": (a) PASSED");
+            Log("step " + step + ": (" + prefix + ") PASSED");
             step++;
         }
 

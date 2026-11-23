@@ -33,6 +33,7 @@ namespace SpeedLimitLanding.Core
         AlreadyLanded,
         WeakEngines,
         Fuel,
+        Power,
         Thrust,
         HardTouchdown,
         NoPath,
@@ -83,10 +84,13 @@ namespace SpeedLimitLanding.Core
             ShipModel ship = req.Ship;
             BodyModel body = req.Body;
 
-            if (!(ship.VacuumThrust > 0) || !(ship.VacuumIsp > 0))
+            if (!ship.HasFuelEngines && !ship.HasElectricEngines)
                 return Refuse(plan, Refusal.NoEngine, "No engine is running. Stage or activate the engine that will land the ship.");
-            if (!(ship.Propellant > 0))
+            if (!(ship.Propellant > 0) && !ship.HasElectricEngines)
                 return Refuse(plan, Refusal.NoPropellant, "The running engines can't reach any propellant.");
+            if (!ship.HasFuelEngines && !(ship.Power.Stored - ship.Power.Floor > 0) && !(ship.Power.SupplyAt(0, true) > 0))
+                return Refuse(plan, Refusal.Power, "The electric engines have no power: the batteries are flat and nothing on the ship makes electric charge." +
+                                                   SwitchedOffNote(ship.Power));
 
             double targetRadius = req.Target.Length;
             if (req.Position.Length - targetRadius < 50 && (req.Velocity - Vec3.Cross(body.Spin, req.Position)).Length < 5)
@@ -184,6 +188,15 @@ namespace SpeedLimitLanding.Core
                 }
             }
 
+            Attempt winner = default;
+            if (centres.Count == 0)
+            {
+                // The target never passes under where a slowdown ends (the batteries or tanks give out before the slowdown
+                // is over near it): fly a coarse spread in full anyway, so the refusal can say what runs out and where.
+                for (double t0 = first; t0 <= last + 1e-6; t0 += Math.Max(QuickStep, (last - first) / 24))
+                    Consider(ref winner, Fly(req, ship, limit, coast, t0, settings, plan, false), t0, limit);
+            }
+
             if (centres.Count == 0 && starts.Count > 0)
             {
                 // Never passes over (too far off the ground track, or the orbit ends first): try nearest approach.
@@ -193,7 +206,6 @@ namespace SpeedLimitLanding.Core
                 centres.Add(starts[best]);
             }
 
-            Attempt winner = default;
             foreach (double c in centres)
             {
                 for (int k = -FineSteps; k <= FineSteps; k++)
@@ -229,7 +241,17 @@ namespace SpeedLimitLanding.Core
             double spin = req.Body.Spin.Length;
             Vec3 target = spin > 0 ? Vec3.Rotate(req.Target, req.Body.Spin, spin * t0) : req.Target;
             plan.Flights++;
-            return DescentSimulator.Run(req.Body, ship, r, v, target, limit, settings, quick);
+            SimResult result = DescentSimulator.Run(req.Body, ship, r, v, target, limit, settings, quick);
+            if (!quick && result.EnteredShadow && ship.HasElectricEngines && ship.Power.Solar > 0 && settings.Solar)
+            {
+                // Part of it is in the planet's shadow: solar panels count at their weakest, which is nothing.
+                var dark = new SimSettings { TurnRateDeg = settings.TurnRateDeg, DragArea = settings.DragArea, MaxTime = settings.MaxTime, TraceEvery = settings.TraceEvery, Solar = false };
+                plan.Flights++;
+                result = DescentSimulator.Run(req.Body, ship, r, v, target, limit, dark, quick);
+                result.EnteredShadow = true;
+            }
+
+            return result;
         }
 
         private static void Consider(ref Attempt best, SimResult r, double t0, double limit)
@@ -239,14 +261,20 @@ namespace SpeedLimitLanding.Core
                 best = new Attempt { Start = t0, Result = r };
         }
 
-        // Landed beats everything (then less propellant is better); then a safe touchdown off target; then the attempt that
-        // got furthest before the tanks ran dry.
+        // Landed beats everything (then less propellant, then less battery charge, is better); then a safe touchdown off
+        // target; then the attempt that got furthest before the tanks ran dry or the batteries ran down; then the rest.
         private static double Score(SimResult r, double limit)
         {
-            if (r.Landed(limit)) return 3e9 - r.PropellantUsed;
-            if (r.TouchedDown && !r.OutOfFuel && !r.OverLimit) return 2e9 - r.Miss - (r.Safe ? 0 : 1e6);
-            if (r.OutOfFuel) return 1e9 - r.DryAltitude - r.DryDistance;
-            return -r.MaxSpeedAfterSlowdown;
+            if (r.Landed(limit)) return 3e9 - r.PropellantUsed - Math.Max(0, r.ChargeUsed) * 1e-3;
+            if (r.TouchedDown && r.Safe && !r.OutOfFuel && !r.PowerShort && !r.OverLimit) return 2e9 - r.Miss;
+            if (r.OutOfFuel || r.PowerShort)
+            {
+                double alt = r.PowerShort && !(r.OutOfFuel && r.DryAltitude < r.PowerShortAltitude) ? r.PowerShortAltitude : r.DryAltitude;
+                double dist = r.PowerShort && !(r.OutOfFuel && r.DryAltitude < r.PowerShortAltitude) ? r.PowerShortDistance : r.DryDistance;
+                return 1e9 - alt - dist;
+            }
+
+            return -r.MaxSpeedAfterSlowdown - (r.TouchedDown ? r.Miss : 1e7);
         }
 
         private static void Explain(LandingPlan plan, Attempt best, LandingRequest req)
@@ -259,7 +287,20 @@ namespace SpeedLimitLanding.Core
                 return;
             }
 
-            if (r.OutOfFuel)
+            if (r.PowerShort && (!req.Ship.HasFuelEngines || !r.OutOfFuel || r.PowerShortAltitude >= r.DryAltitude))
+            {
+                PowerModel pw = req.Ship.Power;
+                double supply = pw.SupplyAt(0, !r.EnteredShadow);
+                string makes = supply > 0
+                    ? $"the ship makes {Rate(supply)}" + (r.EnteredShadow && pw.Solar > 0 ? " (its solar panels not counted: part of the descent is in the planet's shadow)" : "")
+                    : "the ship makes no charge of its own" + (r.EnteredShadow && pw.Solar > 0 ? " in the planet's shadow, where part of the descent is" : "");
+                Refuse(plan, Refusal.Power,
+                    $"Not enough power to hold {limit} all the way down: the batteries would run down {Km(r.PowerShortAltitude)} up and " +
+                    $"{Km(r.PowerShortDistance)} from the target. The engines need {Rate(req.Ship.ChargeAtFull)} at full throttle, {makes}, and " +
+                    $"the batteries hold {Charge(Math.Max(0, pw.Stored - pw.Floor))} above the {PowerModel.FloorShare * 100:0} % kept for the probe core." +
+                    SwitchedOffNote(pw));
+            }
+            else if (r.OutOfFuel)
             {
                 Refuse(plan, Refusal.Fuel,
                     $"Not enough fuel to hold {limit} all the way down: the tanks would run dry {Km(r.DryAltitude)} up and {Km(r.DryDistance)} " +
@@ -293,6 +334,26 @@ namespace SpeedLimitLanding.Core
         }
 
         public static string Speed(double v) => v.ToString("#,0", Inv) + " m/s";
+
+        public static string Rate(double chargePerSecond) => chargePerSecond.ToString("#,0", Inv) + " electric charge a second";
+
+        public static string Charge(double charge) => charge.ToString("#,0", Inv) + " electric charge";
+
+        /// <summary>" Your reactor is switched off: switch it on and check again." for power parts that are off, or "".</summary>
+        public static string SwitchedOffNote(PowerModel power)
+        {
+            if (power == null || power.SwitchedOff.Count == 0) return "";
+            var groups = new List<string>();
+            foreach (var g in System.Linq.Enumerable.GroupBy(power.SwitchedOff, x => x))
+            {
+                int n = System.Linq.Enumerable.Count(g);
+                string state = g.Key == "solar panel" ? "folded" : "switched off";
+                groups.Add(n == 1 ? $"your {g.Key} is {state}" : $"your {n} {g.Key}s are {state}");
+            }
+
+            string text = groups.Count == 1 ? groups[0] : string.Join(", ", groups.GetRange(0, groups.Count - 1)) + " and " + groups[groups.Count - 1];
+            return " " + char.ToUpperInvariant(text[0]) + text.Substring(1) + ": turn " + (power.SwitchedOff.Count == 1 ? "it" : "them") + " on and check again.";
+        }
 
         public static string Km(double m) => m >= 10000 ? (m / 1000).ToString("#,0", Inv) + " km" :
             m >= 1000 ? (m / 1000).ToString("0.0", Inv) + " km" : m.ToString("0", Inv) + " m";
