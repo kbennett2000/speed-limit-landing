@@ -79,6 +79,38 @@ The planner leaves the air out. Drag only ever slows the ship, which saves fuel,
 atmosphere the real flight uses less propellant than predicted. One result of that: on Kerbin the lowest limit it
 reports can be higher than the ship could really manage, and a ship with little fuel may be told no limit works.
 
+## Electric engines and power
+
+Engines that burn only electric charge, such as Kris's Jibar Side Thruster GIANT, use Flip and Burn's cycle 13 rule. KSP
+draws a massless propellant at "mass flow (t/s) × ratio", so a GIANT (3,000 kN, Isp 320, ratio 200,000) asks for 191,194
+charge a second at full throttle. Nothing leaves the ship.
+
+- **Engines.** The ship model keeps the fuel engines and the electric engines apart, on the one throttle. Ships that mix
+  the two work.
+- **Power: what's stored.** The charge in the ship's batteries. A floor of 10 % is never planned on, because the probe core
+  and steering need it.
+- **Power: what's made.** The reader is adapted from Flip and Burn's. Every part that makes charge counts at its rate for as
+  long as its fuel lasts: stock generators and RTGs, ModuleResourceConverter parts (Kris's Jibar Fusion Reactors, which
+  burn pellets, and fuel cells alike), and KSP Interstellar generators.
+- **Solar panels** count at their weakest along the descent. The planner flies the descent again without them whenever any
+  of it is in the planet's shadow.
+- **Switched-off parts** (or folded panels) aren't counted. The window names them and says to turn them on.
+- **Running down.** In the simulator the electric engines take the ship's supply first, then the batteries down to their
+  floor. Past that they get only what the ship makes, as KSP starves an engine of propellant, and nothing below a tenth.
+  If the ship makes enough for full throttle, power never limits. If it runs on batteries, the check sees them run down.
+  A refusal then says where they'd run down, what the engines need, what the ship makes and what the batteries hold, and
+  gives the lowest limit that works.
+- **In flight**, running out of fuel and running out of power are handled the same way. The player is told at once (on
+  screen, in the window and in the log) and the landing carries on with whatever engines still work. If nothing can push
+  for 3 s, the landing stops and the ship is handed back.
+
+Two safety rules came with Kris's electric ships:
+
+- **A 4 g cap.** The guidance never asks for more than 4 g, however strong the engines. Three GIANTs push about 30 g on a
+  30 t ship, more than surface-attached parts' joints take. The simulator flies the same cap.
+- **Off-axis thrust.** The autopilot measures where the running engines actually push. If that's off the ship's forward
+  axis (side thrusters), it turns the ship by the same offset, so the thrust points where the guidance wants.
+
 ## Building
 
 1. Copy `local.props.example` to `local.props` and set `KSPDir`.
@@ -110,6 +142,13 @@ reports can be higher than the ship could really manage, and a ship with little 
      game second. The harness separately samples the speed over the ground every physics frame after the slowdown. It
      passes if the ship is landed, has every part, never went over 500 m/s after the slowdown, and is within 100 m of the
      pad (it logs the exact distance). Screenshots while slowing down, at the limit, and landed.
+   - **(electric)**, run only when asked with `SPEEDLIMITLANDING_PROOFS=electric`:
+     - The harness flies Kris's "Nuclear Deep Space Probe", the copy with legs, from the test save's copy of North
+       Kerbia. It has three GIANTs, a KSP Interstellar reactor and big batteries. It's put in low Kerbin orbit.
+     - It logs the ship and power reading, then checks 500 m/s to the KSC pad. The window must name the pad.
+     - If the probe can land, it lands. Otherwise the harness falls back to "SLL Electric Lander": the test frame with
+       three GIANTs at a 10 % thrust limit and a Jibar Fusion Reactor (Large).
+     - Electric charge is logged throughout.
    - `SPEEDLIMITLANDING_PROOFS=refuse` or `=land` reruns just one part.
 5. Writes `docs/test-evidence/` (the harness log, the saves check and the screenshots as JPEG) and prints
    `TEST PASSED` or `TEST FAILED`. It fails on any error or exception from the mod in `KSP.log`.
