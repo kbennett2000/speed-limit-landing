@@ -1,12 +1,21 @@
-# Speed Limit Landing in-game test 2026-11-22T23:55:30Z, proofs 'all'
-[LOG 16:43:37.305] AssemblyLoader: KSPAssembly 'MechJeb2' V2.15.3
-[LOG 16:43:37.317] AssemblyLoader: KSPAssembly 'SpeedLimitLanding' V0.1.0
-[LOG 16:43:37.317] AssemblyLoader: KSPAssembly 'SpeedLimitLanding.TestHarness' V0.1.0
+# Speed Limit Landing in-game test 2026-11-23T00:09:15Z, proofs 'all'
+[LOG 16:57:26.811] AssemblyLoader: KSPAssembly 'MechJeb2' V2.15.3
+[LOG 16:57:26.825] AssemblyLoader: KSPAssembly 'SpeedLimitLanding' V0.1.0
+[LOG 16:57:26.825] AssemblyLoader: KSPAssembly 'SpeedLimitLanding.TestHarness' V0.1.0
 MechJeb2 v2.15.0.0 / v / v2.15.3.1
-[LOG 16:50:58.774] [SpeedLimitLanding] loaded
-[LOG 16:50:58.774] [SpeedLimitLanding.Test] step 1: harness active (-speedlimitlanding-test given)
-[LOG 16:51:03.641] [SpeedLimitLanding.Test] proofs: all (refuse, land)
-[LOG 16:51:04.667] [SpeedLimitLanding.Test] step 2: loaded save 'SpeedLimitLanding-Test/quicksave' (mode SANDBOX); launching '/run/media/kb/2TB 02/SteamLibrary/steamapps/common/Kerbal Space Program/KSP_Data/../saves/SpeedLimitLanding-Test/Ships/VAB/SLL Test Lander.craft' from LaunchPad
+[LOG 17:04:22.256] [SpeedLimitLanding] loaded
+[LOG 17:04:22.256] [SpeedLimitLanding.Test] step 1: harness active (-speedlimitlanding-test given)
+[LOG 17:04:27.698] [SpeedLimitLanding.Test] proofs: all (refuse, land)
+[LOG 17:04:28.833] [SpeedLimitLanding.Test] step 2: loaded save 'SpeedLimitLanding-Test/quicksave' (mode SANDBOX); launching '/run/media/kb/2TB 02/SteamLibrary/steamapps/common/Kerbal Space Program/KSP_Data/../saves/SpeedLimitLanding-Test/Ships/VAB/SLL Test Lander.craft' from LaunchPad
+[LOG 17:05:00.308] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:05:30.802] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:06:00.847] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:06:30.932] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:07:00.997] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:07:31.066] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:08:01.177] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:08:31.674] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
+[LOG 17:09:01.882] [SpeedLimitLanding.Test] step 3: waiting for the flight scene (SPACECENTER, active vessel none)
 # Error or exception lines mentioning SpeedLimitLanding (the harness's own lines aside): 0
 # Stack frames in SpeedLimitLanding code: 0
 # Stack frames in MechJeb code: 0

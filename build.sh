@@ -271,9 +271,12 @@ while true; do
     if ! pgrep -x KSP.x86_64 >/dev/null; then echo "$(date +%T) KSP exited before the harness finished." >&2; break; fi
     size=$(stat -c %s "$ksp_log" 2>/dev/null || echo 0)
     if [[ "$size" == "$last_size" ]]; then still=$((still + 5)); else still=0; last_size=$size; fi
-    if (( still >= stall_seconds )); then
+    # KSP buffers KSP.log, so once the harness runs (and has its own time limits) only a long silence counts as a hang.
+    limit=$stall_seconds
+    grep -a -q '\[SpeedLimitLanding.Test\] step 1' "$ksp_log" && limit=900
+    if (( still >= limit )); then
         if grep -a -q '\[SpeedLimitLanding.Test\] step 1' "$ksp_log" || (( launches >= max_launches )); then
-            echo "$(date +%T) KSP.log has not grown for ${stall_seconds}s. Stopping KSP." >&2
+            echo "$(date +%T) KSP.log has not grown for ${limit}s. Stopping KSP." >&2
             break
         fi
         echo "$(date +%T) KSP.log silent for ${stall_seconds}s before the harness started (startup lock-up). Relaunching."

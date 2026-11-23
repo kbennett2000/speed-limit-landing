@@ -114,7 +114,33 @@ namespace SpeedLimitLanding.TestHarness
                     yield break;
                 }
 
-                Log("step " + step + ": loaded save '" + SaveFolder + "/" + StartSave + "' (mode " + game.Mode + "); launching '" + craft + "' from LaunchPad");
+                Log("step " + step + ": loaded save '" + SaveFolder + "/" + StartSave + "' (mode " + game.Mode + "); going to the Space Center first " +
+                    "(launching straight from the main menu finds no launch pad spawn point)");
+                HighLogic.LoadScene(GameScenes.SPACECENTER);
+            }
+            catch (Exception e)
+            {
+                Fail("step " + step, e.ToString());
+                yield break;
+            }
+
+            float kscDeadline = Time.realtimeSinceStartup + 300f;
+            while (HighLogic.LoadedScene != GameScenes.SPACECENTER)
+            {
+                if (Time.realtimeSinceStartup > kscDeadline)
+                {
+                    Fail("step " + step, "timed out waiting for the Space Center scene");
+                    yield break;
+                }
+
+                yield return new WaitForSecondsRealtime(0.5f);
+            }
+
+            yield return new WaitForSecondsRealtime(8f);
+            try
+            {
+                string craft = Path.Combine(KSPUtil.ApplicationRootPath, "saves", SaveFolder, CraftFile);
+                Log("step " + step + ": at the Space Center; launching '" + craft + "' from LaunchPad");
                 FlightDriver.StartWithNewLaunch(craft, "Squad/Flags/default", "LaunchPad", new VesselCrewManifest());
             }
             catch (Exception e)
